@@ -737,8 +737,8 @@ export const getJellyfinDeviceProfile = async () => {
 		// Image-based: client-side rendering via canvas
 		{Format: 'pgs', Method: 'External'},
 		{Format: 'pgssub', Method: 'External'},
-		{Format: 'dvdsub', Method: 'External'},
-		{Format: 'dvbsub', Method: 'External'}
+		{Format: 'dvdsub', Method: 'Encode'},
+		{Format: 'dvbsub', Method: 'Encode'}
 	];
 
 	const responseProfiles = [

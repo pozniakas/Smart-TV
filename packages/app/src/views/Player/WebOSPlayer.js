@@ -719,6 +719,10 @@ const Player = ({item, resume, initialMediaSourceId, initialAudioIndex, initialS
 							console.error('[Player] Error fetching subtitle data:', err);
 							setSubtitleTrackEvents(null);
 						}
+					} else if (sub && sub.needsServerBurnIn) {
+						// DVDSUB/DVBSUB selected at start — subtitles are burned into the
+						// transcoded video by the server, no client-side rendering needed.
+						setSubtitleTrackEvents(null);
 					} else if (sub && sub.isImageBased && settings.enablePgsRendering) {
 						if (videoRef.current) {
 							try {
@@ -1777,6 +1781,28 @@ const Player = ({item, resume, initialMediaSourceId, initialAudioIndex, initialS
 				} catch (err) {
 					setSubtitleTrackEvents(null);
 				}
+			} else if (stream && stream.needsServerBurnIn) {
+				// DVDSUB/DVBSUB: no client-side renderer, trigger server transcode with burn-in (#262)
+				try {
+					const currentPositionTicks = videoRef.current
+						? Math.floor(videoRef.current.currentTime * 10000000)
+						: positionRef.current || 0;
+					const result = await playback.changeSubtitleStream(index);
+					if (result && result.url) {
+						positionRef.current = currentPositionTicks;
+						if (currentPositionTicks > 0) {
+							pendingResumeTicksRef.current = currentPositionTicks;
+						}
+						setMediaUrl(result.url);
+						if (result.playMethod) setPlayMethod(result.playMethod);
+						setMimeType(result.mimeType || 'video/mp4');
+						if (result.audioStreams) setAudioStreams(result.audioStreams);
+						if (result.subtitleStreams) setSubtitleStreams(result.subtitleStreams);
+					}
+				} catch (err) {
+					console.error('[Player] Failed to reload for burn-in subtitle:', err);
+				}
+				setSubtitleTrackEvents(null);
 			} else if (stream && stream.isImageBased && settings.enablePgsRendering) {
 				if (videoRef.current) {
 					try {

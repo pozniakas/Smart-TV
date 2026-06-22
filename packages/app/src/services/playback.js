@@ -12,6 +12,11 @@ export const PlayMethod = {
 // Image-based subtitles are rendered client-side via libpgs, never by the server.
 const IMAGE_SUBTITLE_CODECS = ['pgssub', 'hdmv_pgs', 'pgs', 'dvdsub', 'dvbsub', 'dvb_subtitle'];
 
+// Codecs that libpgs can actually render client-side. Only PGS variants are supported.
+// DVDSUB/DVBSUB are image-based but have no client-side renderer, so they must be
+// burned in by the server (Method: Encode in device profile).
+const CLIENT_RENDERABLE_IMAGE_CODECS = ['pgssub', 'hdmv_pgs', 'pgs'];
+
 const findSubtitleStreamByIndex = (index, ...streamSets) => {
 	if (index == null || index < 0) return null;
 	for (const streams of streamSets) {
@@ -284,7 +289,7 @@ const extractSubtitleStreams = (mediaSource, itemId = null, creds = null) => {
 			if (s.DeliveryUrl) {
 				// External URLs are used as-is, internal URLs need server prefix
 				deliveryUrl = s.IsExternalUrl ? s.DeliveryUrl : `${serverUrl}${s.DeliveryUrl}`;
-			} else if (isImageBased && itemId && !s.IsExternal) {
+			} else if (isImageBased && CLIENT_RENDERABLE_IMAGE_CODECS.includes(codec) && itemId && !s.IsExternal) {
 				deliveryUrl = `${serverUrl}/Videos/${itemId}/${mediaSource.Id}/Subtitles/${s.Index}/0/Stream.sup?api_key=${apiKey}`;
 			}
 			return {
@@ -298,6 +303,9 @@ const extractSubtitleStreams = (mediaSource, itemId = null, creds = null) => {
 				isTextBased: ['srt', 'subrip', 'vtt', 'webvtt', 'ass', 'ssa', 'sub', 'smi', 'sami'].includes(codec),
 				isAss: ['ass', 'ssa'].includes(codec),
 				isImageBased,
+				// True when the subtitle is image-based but cannot be rendered client-side
+				// (e.g. DVDSUB/DVBSUB). Requires server transcode with burn-in (#262).
+				needsServerBurnIn: isImageBased && !CLIENT_RENDERABLE_IMAGE_CODECS.includes(codec),
 				deliveryUrl: deliveryUrl,
 				deliveryMethod: s.DeliveryMethod
 			};
@@ -353,7 +361,7 @@ export const getPlaybackInfo = async (itemId, options = {}) => {
 		currentSession?.mediaSource?.MediaStreams
 	);
 	const subtitleIsImageBased = !!requestedSubStream &&
-		IMAGE_SUBTITLE_CODECS.includes((requestedSubStream.Codec || '').toLowerCase());
+		CLIENT_RENDERABLE_IMAGE_CODECS.includes((requestedSubStream.Codec || '').toLowerCase());
 	const subtitleStreamIndex = subtitleIsImageBased ? -1 : requestedSubtitleStreamIndex;
 	// When the user hasn't explicitly picked a subtitle, omit the index entirely so
 	// the server applies their preferred-subtitle-language / SubtitleMode default.
@@ -542,13 +550,14 @@ export const getPlaybackInfo = async (itemId, options = {}) => {
 	let playMethod = determinePlayMethod(mediaSource, capabilities, options, passthroughSettings);
 
 	// #186 + #218 safety: when we let the server pick the user's preferred subtitle
-	// (no explicit index) and it resolved to an image-based track on a transcode, the
-	// server would burn it into the video — the slow path #218 fixed. Re-negotiate
-	// without it and let the player render the image sub client-side from its .sup URL.
+	// (no explicit index) and it resolved to a PGS track on a transcode, the server
+	// would burn it into the video — the slow path #218 fixed. Re-negotiate without
+	// it and let the player render the PGS sub client-side from its .sup URL.
+	// Only suppress PGS (client-renderable); DVDSUB/DVBSUB need server burn-in (#262).
 	if (!hasExplicitSubtitle && playMethod === PlayMethod.Transcode &&
 			mediaSource.DefaultSubtitleStreamIndex != null && mediaSource.DefaultSubtitleStreamIndex >= 0) {
 		const resolvedSub = findSubtitleStreamByIndex(mediaSource.DefaultSubtitleStreamIndex, mediaSource.MediaStreams);
-		if (resolvedSub && IMAGE_SUBTITLE_CODECS.includes((resolvedSub.Codec || '').toLowerCase())) {
+		if (resolvedSub && CLIENT_RENDERABLE_IMAGE_CODECS.includes((resolvedSub.Codec || '').toLowerCase())) {
 			console.log('[playback] Server default subtitle is image-based on transcode — re-negotiating without burn-in (#218)');
 			const noBurnInfo = await api.getPlaybackInfo(itemId, {
 				DeviceProfile: deviceProfile,

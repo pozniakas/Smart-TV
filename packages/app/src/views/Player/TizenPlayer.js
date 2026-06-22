@@ -646,6 +646,11 @@ const Player = ({item, resume, initialMediaSourceId, initialAudioIndex, initialS
 							console.error('[Player] Error fetching subtitle data:', err);
 							setSubtitleTrackEvents(null);
 						}
+					} else if (sub && sub.needsServerBurnIn) {
+						// DVDSUB/DVBSUB selected at start — subtitles are burned into the
+						// transcoded video by the server, no client-side rendering needed.
+						pendingSubAction = {type: 'off'};
+						setSubtitleTrackEvents(null);
 					} else if (sub && sub.isImageBased && settings.enablePgsRendering) {
 						try {
 							const renderer = await initPgsCanvasRenderer(pgsCanvasRef.current, sub);
@@ -1508,6 +1513,28 @@ const Player = ({item, resume, initialMediaSourceId, initialAudioIndex, initialS
 				} catch (err) {
 					setSubtitleTrackEvents(null);
 				}
+			} else if (stream && stream.needsServerBurnIn) {
+				useNativeSubtitleRef.current = false;
+				avplaySetSilentSubtitle(true);
+				try {
+					const currentMs = avplayGetCurrentTime();
+					const currentPositionTicks = Math.floor(currentMs * 10000);
+					const result = await playback.changeSubtitleStream(index);
+					if (result && result.url) {
+						positionRef.current = currentPositionTicks;
+						if (result.playMethod) setPlayMethod(result.playMethod);
+						await startAVPlayback(result.url, currentPositionTicks);
+						playback.reportStart(positionRef.current);
+						playback.startProgressReporting(
+							() => positionRef.current,
+							10000,
+							() => ({isPaused: avplayGetState() !== 'PLAYING'})
+						);
+					}
+				} catch (err) {
+					console.error('[Player] Failed to reload for burn-in subtitle:', err);
+				}
+				setSubtitleTrackEvents(null);
 			} else if (stream && stream.isImageBased && settings.enablePgsRendering) {
 				useNativeSubtitleRef.current = false;
 				avplaySetSilentSubtitle(true);
@@ -1534,7 +1561,7 @@ const Player = ({item, resume, initialMediaSourceId, initialAudioIndex, initialS
 		if (shouldClose) {
 			closeModal();
 		}
-	}, [subtitleStreams, closeModal, settings.enablePgsRendering]);
+	}, [subtitleStreams, closeModal, settings.enablePgsRendering, startAVPlayback]);
 
 	const handleSelectSubtitle = useCallback(async (e) => {
 		const index = parseInt(e.currentTarget.dataset.index, 10);

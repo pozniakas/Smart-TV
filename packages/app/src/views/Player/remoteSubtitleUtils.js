@@ -26,6 +26,7 @@ const LANGUAGE_MAP = {
 
 const TEXT_SUBTITLE_CODECS = ['srt', 'subrip', 'vtt', 'webvtt', 'ass', 'ssa', 'sub', 'smi', 'sami'];
 const IMAGE_SUBTITLE_CODECS = ['pgssub', 'hdmv_pgs', 'pgs', 'dvdsub', 'dvbsub', 'dvb_subtitle'];
+const CLIENT_RENDERABLE_IMAGE_CODECS = ['pgssub', 'hdmv_pgs', 'pgs'];
 
 export const toSubtitleLanguage = (...languages) => {
 	for (const value of languages) {
@@ -63,6 +64,7 @@ export const mapSubtitleStreamsFromMediaSource = (mediaSource, serverUrl, option
 				isTextBased: TEXT_SUBTITLE_CODECS.includes(codec),
 				isImageBased: IMAGE_SUBTITLE_CODECS.includes(codec),
 				isAss: ['ass', 'ssa'].includes(codec),
+				needsServerBurnIn: IMAGE_SUBTITLE_CODECS.includes(codec) && !CLIENT_RENDERABLE_IMAGE_CODECS.includes(codec),
 				deliveryUrl,
 				deliveryMethod: stream.DeliveryMethod
 			};
